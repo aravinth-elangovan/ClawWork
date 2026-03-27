@@ -325,43 +325,58 @@ def browse_reddit_pain_points(
     subreddits: str,
     keywords: str = "frustrated wish hate struggle annoying",
     max_posts: int = 30,
+    auto_validate: bool = False,
     min_opportunity_score: int = 45,
 ) -> Dict[str, Any]:
     """
-    Browse Reddit to discover real user pain points in a niche, then validate
-    each one via web search. Only returns opportunities that pass validation.
+    Browse Reddit to discover real user pain points in a niche.
+
+    IMPORTANT — Two-phase workflow (always use this order):
+    Phase 1 (Discovery): Call with auto_validate=False (default).
+      Returns a numbered shortlist of raw candidates.
+      Present these to the user and ask which numbers they want to validate.
+    Phase 2 (Validation): After user selects, call validate_selected_opportunities()
+      with the candidate_ids the user approved.
 
     Uses Lightpanda headless browser (CDP) if running on localhost:9222,
-    otherwise falls back to Reddit's public JSON API.
+    otherwise falls back to Reddit's public JSON API automatically.
 
     Args:
         niche: The market niche to research (e.g. "freelance designers", "small business accounting")
-        subreddits: Comma-separated subreddit names to search (e.g. "freelance,design,smallbusiness")
-        keywords: Space-separated pain-signal keywords to search for (default: "frustrated wish hate struggle annoying")
+        subreddits: Comma-separated subreddit names (e.g. "freelance,design,smallbusiness")
+        keywords: Space-separated pain-signal keywords (default: "frustrated wish hate struggle annoying")
         max_posts: Max posts to fetch per subreddit (default: 30)
-        min_opportunity_score: Minimum validation score to include (0-100, default: 45)
+        auto_validate: If True, auto-validates all candidates without user input (default: False).
+                       Leave as False to enable user-driven validation via validate_selected_opportunities().
+        min_opportunity_score: Minimum score for auto_validate mode only (default: 45)
 
     Returns:
-        Dictionary with validated opportunities:
+        When auto_validate=False (default — Phase 1):
         {
             "success": True,
+            "phase": "discovery",
             "niche": "...",
             "total_posts_scanned": 87,
-            "validated_opportunities": [
+            "candidates": [
                 {
+                    "candidate_id": 1,
                     "title": "Why is there no tool for X?",
                     "subreddit": "r/freelance",
                     "upvotes": 342,
                     "url": "https://reddit.com/...",
                     "pain_summary": "...",
-                    "opportunity_score": 72,
-                    "existing_solutions": ["Tool A", "Tool B"],
-                    "solution_gap": "...",
-                    "suggested_business_model": "SaaS automation tool",
-                    "validated": True
+                    "raw_pain_score": 8,
+                    "top_comments": ["...", "..."]
                 }
             ],
-            "browser_mode": "lightpanda" | "reddit_json_api"
+            "next_step": "Present candidates to user. Ask which candidate_ids to validate."
+        }
+
+        When auto_validate=True (Phase 1+2 combined):
+        {
+            "success": True,
+            "phase": "auto_validated",
+            "validated_opportunities": [ ... ]
         }
     """
     if not niche or len(niche) < 3:
@@ -384,18 +399,15 @@ def browse_reddit_pain_points(
 
     # Always supplement with Reddit JSON API (more reliable)
     for sub in sub_list:
-        # Fetch hot posts for baseline
         hot_posts = _fetch_reddit_json(sub, sort="hot", limit=max_posts // len(sub_list))
         all_posts.extend(hot_posts)
         time.sleep(0.5)
 
-        # Search for pain keywords
         for kw in kw_list[:3]:
             search_posts = _fetch_reddit_search(f"{kw} {niche}", subreddit=sub, limit=15)
             all_posts.extend(search_posts)
             time.sleep(0.5)
 
-    # Also do a cross-subreddit search for the niche
     cross_posts = _fetch_reddit_search(f"{niche} {' '.join(kw_list[:2])}", limit=25)
     all_posts.extend(cross_posts)
 
@@ -408,7 +420,6 @@ def browse_reddit_pain_points(
             "subreddits_searched": sub_list,
         }
 
-    # Extract candidates with pain signals
     candidates = _extract_pain_points_from_posts(all_posts, niche)
 
     if not candidates:
@@ -420,7 +431,48 @@ def browse_reddit_pain_points(
             "tip": "Try keywords like: 'frustrating wish manual annoying broken missing'",
         }
 
-    # Validate each candidate (top 15 only to limit API costs)
+    # ── Phase 1 only: return numbered shortlist for user review ──────────────
+    if not auto_validate:
+        shortlist = []
+        for idx, c in enumerate(candidates[:12], start=1):
+            shortlist.append({
+                "candidate_id": idx,
+                "title": c["title"],
+                "subreddit": f"r/{c['subreddit']}",
+                "upvotes": c["upvotes"],
+                "pain_summary": (c["body"][:200] if c["body"] else c["title"]),
+                "raw_pain_score": c["pain_signal_count"],
+                "top_comments": c["top_comments"][:2],
+                "url": c["url"],
+            })
+
+        # Store candidates in a temp JSON file so validate_selected_opportunities can retrieve them
+        import tempfile, hashlib
+        cache_key = hashlib.md5(f"{niche}{subreddits}".encode()).hexdigest()[:8]
+        cache_path = os.path.join(tempfile.gettempdir(), f"clawwork_candidates_{cache_key}.json")
+        with open(cache_path, "w") as f:
+            json.dump({"niche": niche, "candidates": candidates[:12]}, f)
+
+        return {
+            "success": True,
+            "phase": "discovery",
+            "niche": niche,
+            "subreddits_searched": sub_list,
+            "browser_mode": browser_mode,
+            "total_posts_scanned": total_scanned,
+            "candidates_found": len(shortlist),
+            "candidates": shortlist,
+            "candidate_cache_key": cache_key,
+            "next_step": (
+                "Present these candidates to the user. Show each one clearly with its title, "
+                "subreddit, upvotes, and pain_summary. Ask the user: 'Which of these pain points "
+                "interest you? Please reply with the candidate_id numbers you want me to validate "
+                "(e.g. 1, 3, 5).' Then call validate_selected_opportunities() with their selection "
+                "and the candidate_cache_key."
+            ),
+        }
+
+    # ── auto_validate=True: validate everything automatically ─────────────────
     validated = []
     for candidate in candidates[:15]:
         result = _validate_with_web_search(candidate)
@@ -432,17 +484,124 @@ def browse_reddit_pain_points(
 
     return {
         "success": True,
+        "phase": "auto_validated",
         "niche": niche,
-        "subreddits_searched": sub_list,
         "browser_mode": browser_mode,
         "total_posts_scanned": total_scanned,
-        "pain_point_candidates_found": len(candidates),
         "validated_opportunities": validated,
         "message": (
-            f"Found {len(validated)} validated opportunities from {total_scanned} posts. "
-            f"Each has been cross-checked for existing solutions and market demand."
+            f"Auto-validated {len(validated)} opportunities from {total_scanned} posts."
             if validated
-            else "No opportunities passed validation threshold. Lower min_opportunity_score or try different subreddits."
+            else "No opportunities passed validation threshold."
+        ),
+    }
+
+
+@tool
+def validate_selected_opportunities(
+    selected_ids: str,
+    candidate_cache_key: str,
+    niche: str,
+) -> Dict[str, Any]:
+    """
+    Phase 2 of the pain point workflow: validate only the candidates the user selected.
+
+    Call this AFTER browse_reddit_pain_points() (auto_validate=False) and AFTER
+    presenting the candidate list to the user and receiving their selection.
+
+    Args:
+        selected_ids: Comma-separated candidate_id numbers the user approved
+                      (e.g. "1,3,5" or "2" or "1, 4, 7")
+        candidate_cache_key: The candidate_cache_key returned by browse_reddit_pain_points()
+        niche: The niche string used in browse_reddit_pain_points() (for cache lookup)
+
+    Returns:
+        {
+            "success": True,
+            "phase": "user_validated",
+            "validated_opportunities": [
+                {
+                    "candidate_id": 1,
+                    "title": "...",
+                    "opportunity_score": 72,
+                    "existing_solutions": [...],
+                    "solution_gap": "...",
+                    "suggested_business_model": "...",
+                    "user_selected": True
+                }
+            ],
+            "skipped_ids": [2, 4],
+            "message": "..."
+        }
+    """
+    import tempfile
+
+    if not selected_ids:
+        return {"error": "selected_ids cannot be empty. Provide at least one candidate_id number."}
+    if not candidate_cache_key:
+        return {"error": "candidate_cache_key is required. Get it from browse_reddit_pain_points() output."}
+
+    # Parse selected IDs
+    try:
+        ids = [int(x.strip()) for x in selected_ids.replace(";", ",").split(",") if x.strip()]
+    except ValueError:
+        return {"error": f"Could not parse selected_ids '{selected_ids}'. Use comma-separated numbers like '1,3,5'."}
+
+    if not ids:
+        return {"error": "No valid candidate_id numbers found in selected_ids."}
+
+    # Load cached candidates
+    cache_path = os.path.join(tempfile.gettempdir(), f"clawwork_candidates_{candidate_cache_key}.json")
+    if not os.path.exists(cache_path):
+        return {
+            "error": (
+                f"Candidate cache not found (key: {candidate_cache_key}). "
+                "The cache may have expired. Re-run browse_reddit_pain_points() to regenerate."
+            )
+        }
+
+    try:
+        with open(cache_path) as f:
+            cache = json.load(f)
+        all_candidates = cache.get("candidates", [])
+    except Exception as e:
+        return {"error": f"Failed to load candidate cache: {e}"}
+
+    # Map id → candidate
+    id_map = {idx + 1: c for idx, c in enumerate(all_candidates)}
+    selected = [id_map[i] for i in ids if i in id_map]
+    skipped = [i for i in ids if i not in id_map]
+
+    if not selected:
+        return {
+            "error": f"None of the selected IDs {ids} matched any candidates (total: {len(all_candidates)}).",
+            "valid_ids": list(id_map.keys()),
+        }
+
+    # Deep-validate only user-selected candidates
+    validated = []
+    for candidate in selected:
+        result = _validate_with_web_search(candidate)
+        if result:
+            result["candidate_id"] = ids[selected.index(candidate)] if candidate in selected else None
+            result["user_selected"] = True
+            validated.append(result)
+        time.sleep(0.3)
+
+    validated.sort(key=lambda x: x["opportunity_score"], reverse=True)
+
+    return {
+        "success": True,
+        "phase": "user_validated",
+        "niche": niche,
+        "selected_ids": ids,
+        "skipped_ids": skipped,
+        "validated_count": len(validated),
+        "validated_opportunities": validated,
+        "message": (
+            f"Validated {len(validated)} user-selected opportunities. "
+            + (f"IDs not found: {skipped}. " if skipped else "")
+            + "Now create your report with these results."
         ),
     }
 

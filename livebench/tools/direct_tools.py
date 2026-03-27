@@ -372,6 +372,7 @@ try:
         create_video,
         read_webpage as _read_webpage_original,
         browse_reddit_pain_points,
+        validate_selected_opportunities,
         validate_single_opportunity,
     )
     PRODUCTIVITY_TOOLS_AVAILABLE = True
@@ -552,6 +553,7 @@ def get_all_tools():
             read_file,
             create_video,
             browse_reddit_pain_points,
+            validate_selected_opportunities,
             validate_single_opportunity,
         ]
         return core_tools + productivity_tools

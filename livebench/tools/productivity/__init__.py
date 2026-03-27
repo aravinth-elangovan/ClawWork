@@ -17,7 +17,11 @@ from .file_creation import create_file
 from .code_execution_sandbox import execute_code as execute_code_sandbox
 from .file_reading import read_file
 from .video_creation import create_video
-from .reddit_pain_points import browse_reddit_pain_points, validate_single_opportunity
+from .reddit_pain_points import (
+    browse_reddit_pain_points,
+    validate_selected_opportunities,
+    validate_single_opportunity,
+)
 
 __all__ = [
     "search_web",
@@ -27,5 +31,6 @@ __all__ = [
     "read_file",
     "create_video",
     "browse_reddit_pain_points",
+    "validate_selected_opportunities",
     "validate_single_opportunity",
 ]

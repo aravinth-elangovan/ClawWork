@@ -1,0 +1,58 @@
+{
+  "livebench": {
+    "date_range": {
+      "init_date": "2026-01-01",
+      "end_date": "2026-12-31"
+    },
+    "economic": {
+      "initial_balance": 500.0,
+      "task_values_path": "./scripts/task_value_estimates/task_values.jsonl",
+      "token_pricing": {
+        "input_per_1m": 2.5,
+        "output_per_1m": 10.0
+      }
+    },
+    "agents": [
+      {
+        "signature": "pain-point-finder",
+        "basemodel": "gpt-4o",
+        "enabled": true,
+        "tasks_per_day": 2,
+        "supports_multimodal": false,
+        "description": "Discovers and validates real-world pain points from Reddit using Lightpanda browser"
+      }
+    ],
+    "agent_params": {
+      "max_steps": 20,
+      "max_retries": 3,
+      "base_delay": 1.0,
+      "tasks_per_day": 2
+    },
+    "evaluation": {
+      "use_llm_evaluation": true,
+      "meta_prompts_dir": "./eval/meta_prompts"
+    },
+    "inline_tasks": [
+      {
+        "task_id": "pain-finder-001",
+        "sector": "Market Research",
+        "occupation": "Market Research Analysts and Marketing Specialists",
+        "prompt": "You are a market opportunity researcher. Your job is to discover REAL pain points from Reddit communities that represent genuine business opportunities.\n\nSTEPS:\n1. Call browse_reddit_pain_points() for the niche 'freelance developers and indie hackers' using subreddits: 'freelance,Entrepreneur,SideProject,IndieHackers,webdev' with keywords 'frustrated wish hate struggle annoying manual broken missing'\n2. Review the validated opportunities returned\n3. For the top 3 opportunities, call validate_single_opportunity() on each to deepen the validation\n4. Create an Excel report (.xlsx) with columns: Pain Point | Subreddit | Upvotes | Opportunity Score | Existing Solutions | Solution Gap | Business Model | Reddit URL\n5. Also create a PDF executive summary with your top recommendation including: problem description, why now, suggested MVP, target customer, potential revenue model\n6. Call submit_work() with both files attached\n\nFocus on opportunities where the opportunity_score >= 50 and existing solutions are weak or missing.",
+        "max_payment": 150.0,
+        "estimated_hours": 3.0,
+        "hourly_wage": 50.0
+      },
+      {
+        "task_id": "pain-finder-002",
+        "sector": "Market Research",
+        "occupation": "Market Research Analysts and Marketing Specialists",
+        "prompt": "You are a market opportunity researcher focused on small business pain points.\n\nSTEPS:\n1. Call browse_reddit_pain_points() for niche 'small business owners' using subreddits: 'smallbusiness,Entrepreneur,startups,accounting,marketing' with keywords 'wish frustrating manual takes forever no good tool hate'\n2. Review all validated_opportunities returned\n3. Pick the top 5 by opportunity_score and validate each using validate_single_opportunity()\n4. Create an Excel spreadsheet with: Rank | Pain Point | Niche | Score | Competitors | Gap | Monetization Model | Source URL\n5. Create a Word document (.docx) with a 2-page investor-style brief for the #1 opportunity: problem, market size estimate, solution concept, business model, competitive moat, go-to-market\n6. Submit both files with submit_work()\n\nOnly recommend opportunities where recommendation is PURSUE.",
+        "max_payment": 180.0,
+        "estimated_hours": 3.5,
+        "hourly_wage": 51.43
+      }
+    ],
+    "data_path": "./livebench/data/agent_data",
+    "gdpval_path": "./gdpval"
+  }
+}

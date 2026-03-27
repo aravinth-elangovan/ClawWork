@@ -370,7 +370,9 @@ try:
         execute_code_sandbox,
         read_file,
         create_video,
-        read_webpage as _read_webpage_original
+        read_webpage as _read_webpage_original,
+        browse_reddit_pain_points,
+        validate_single_opportunity,
     )
     PRODUCTIVITY_TOOLS_AVAILABLE = True
 except ImportError:
@@ -548,7 +550,9 @@ def get_all_tools():
             create_file,
             execute_code_sandbox,
             read_file,
-            create_video
+            create_video,
+            browse_reddit_pain_points,
+            validate_single_opportunity,
         ]
         return core_tools + productivity_tools
     else:
